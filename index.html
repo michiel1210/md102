@@ -3555,7 +3555,7 @@ function highlight(text,keys){
   return h.split(/(<[^>]+>)/).map(function(seg){return seg.charAt(0)==="<"?seg:seg.replace(re,"<mark>$1</mark>");}).join("");
 }
 var toastT=null;
-function toast(msg){var t=$("#toast");t.textContent=msg;t.classList.add("show");clearTimeout(toastT);toastT=setTimeout(function(){t.classList.remove("show");},2800);}
+function toast(msg,ms){var t=$("#toast");t.textContent=msg;t.classList.add("show");clearTimeout(toastT);toastT=setTimeout(function(){t.classList.remove("show");},ms||2800);}
 
 /* ============================== question index ============================== */
 var QMAP = {};
@@ -3567,7 +3567,17 @@ var S=(function(){
   try{var r=localStorage.getItem(LS_KEY); if(r){var o=JSON.parse(r); if(o&&o.v===1){return o;}}}catch(e){}
   return freshState();
 })();
-EXAMS.forEach(function(L){var es=S.exams[L]; if(es&&(!Array.isArray(es.order)||es.order.some(function(id){return !QMAP[id];}))) delete S.exams[L];});
+/* Content signature per exam: if questions, options or answers change in a new release,
+   saved progress for that exam is discarded so old answers never attach to new questions. */
+function sigOf(L){
+  var str=JSON.stringify(BANK[L].map(function(q){return [q.id,q.type,q.q,q.o||null,q.a==null?null:q.a,q.pairs||null,q.extra||null];}));
+  var h=5381; for(var i=0;i<str.length;i++){h=((h<<5)+h+str.charCodeAt(i))|0;} return (h>>>0).toString(36);
+}
+var SIG={}; EXAMS.forEach(function(L){SIG[L]=sigOf(L);});
+var resetNotice=[];
+EXAMS.forEach(function(L){var es=S.exams[L]; if(!es) return;
+  if(!Array.isArray(es.order)||es.order.some(function(id){return !QMAP[id];})||es.sig!==SIG[L]){delete S.exams[L]; resetNotice.push(L);}
+});
 if(EXAMS.indexOf(S.active)<0) S.active="A";
 function save(){try{localStorage.setItem(LS_KEY,JSON.stringify(S));}catch(e){}}
 var resultsFilter="all", pick=null, caseOpen={}, M=null;
@@ -3581,7 +3591,7 @@ function newExam(L,mode,subset){
     order=order.concat(qs.filter(function(q){return q.cs===c;}).map(function(q){return q.id;}));
   });
   var perm={}; qs.forEach(function(q){perm[q.id]=permFor(q);});
-  return {mode:mode,order:order,perm:perm,idx:0,ans:{},flags:{},elapsed:0,submitted:false,bonus:[],seen:[],subset:!!subset,started:Date.now()};
+  return {sig:SIG[L],mode:mode,order:order,perm:perm,idx:0,ans:{},flags:{},elapsed:0,submitted:false,bonus:[],seen:[],subset:!!subset,started:Date.now()};
 }
 function curES(){return S.exams[S.active]||null;}
 function inProgress(es){return es&&!es.submitted;}
@@ -4122,6 +4132,7 @@ setInterval(function(){
 },1000);
 window.addEventListener("beforeunload",save);
 render();
+if(resetNotice.length){save(); toast("Questions were updated — saved progress for Exam "+resetNotice.join(", ")+" was reset.",7000);}
 })();
 </script>
 </body>
